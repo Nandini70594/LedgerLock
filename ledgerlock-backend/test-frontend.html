@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LedgerLock - Test Frontend</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        h1 { color: #333; }
+        h2 { color: #666; margin-top: 0; }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #0056b3; }
+        button.delete { background: #dc3545; }
+        button.delete:hover { background: #c82333; }
+        input, textarea, select {
+            width: 100%;
+            padding: 8px;
+            margin: 5px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        .evidence-item {
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 4px;
+            background: #fafafa;
+        }
+        .evidence-item h3 { margin-top: 0; color: #007bff; }
+        .status { 
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .status.active { background: #28a745; color: white; }
+        .status.archived { background: #6c757d; color: white; }
+        .status.under_review { background: #ffc107; color: black; }
+        #message {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+            display: none;
+        }
+        #message.success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        #message.error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    </style>
+</head>
+<body>
+    <h1>🔒 LedgerLock - Test Frontend</h1>
+    
+    <div id="message"></div>
+
+    <!-- Get All Evidence -->
+    <div class="container">
+        <h2>📋 All Evidence</h2>
+        <button onclick="loadEvidence()">🔄 Load Evidence</button>
+        <div id="evidenceList"></div>
+    </div>
+
+    <!-- Create Test Evidence -->
+    <div class="container">
+        <h2>➕ Create Test Evidence (For Testing Updates)</h2>
+        <input type="text" id="newTitle" placeholder="Title" value="Test Evidence">
+        <textarea id="newDescription" placeholder="Description">This is a test evidence for update testing</textarea>
+        <select id="newCategory">
+            <option value="document">Document</option>
+            <option value="image">Image</option>
+            <option value="video">Video</option>
+            <option value="audio">Audio</option>
+            <option value="other">Other</option>
+        </select>
+        <button onclick="createTestEvidence()">Create Test Evidence</button>
+        <p style="color: #666; font-size: 14px;">Note: This creates a test record without file upload for testing updates</p>
+    </div>
+
+    <!-- Update Evidence Form -->
+    <div class="container">
+        <h2>✏️ Update Evidence</h2>
+        <input type="text" id="updateId" placeholder="Evidence ID">
+        <input type="text" id="updateTitle" placeholder="New Title">
+        <textarea id="updateDescription" placeholder="New Description"></textarea>
+        <select id="updateStatus">
+            <option value="active">Active</option>
+            <option value="archived">Archived</option>
+            <option value="under_review">Under Review</option>
+        </select>
+        <button onclick="updateEvidence()">Update Evidence</button>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:5000/api';
+
+        function showMessage(message, type = 'success') {
+            const msgDiv = document.getElementById('message');
+            msgDiv.textContent = message;
+            msgDiv.className = type;
+            msgDiv.style.display = 'block';
+            setTimeout(() => {
+                msgDiv.style.display = 'none';
+            }, 5000);
+        }
+
+        async function loadEvidence() {
+            try {
+                const response = await fetch(`${API_URL}/evidence`);
+                const data = await response.json();
+
+                if (data.success) {
+                    const listDiv = document.getElementById('evidenceList');
+                    
+                    if (data.count === 0) {
+                        listDiv.innerHTML = '<p>No evidence found. Create a test evidence first!</p>';
+                        return;
+                    }
+
+                    listDiv.innerHTML = data.data.map(item => `
+                        <div class="evidence-item">
+                            <h3>${item.title}</h3>
+                            <p><strong>ID:</strong> <code>${item._id}</code></p>
+                            <p><strong>Description:</strong> ${item.description}</p>
+                            <p><strong>Case Number:</strong> ${item.caseNumber}</p>
+                            <p><strong>Category:</strong> ${item.category}</p>
+                            <p><strong>Status:</strong> <span class="status ${item.status}">${item.status}</span></p>
+                            <p><strong>Created:</strong> ${new Date(item.createdAt).toLocaleString()}</p>
+                            <button onclick="fillUpdateForm('${item._id}', '${item.title}', '${item.description}', '${item.status}')">
+                                ✏️ Edit This
+                            </button>
+                            <button class="delete" onclick="deleteEvidence('${item._id}')">
+                                🗑️ Delete
+                            </button>
+                        </div>
+                    `).join('');
+
+                    showMessage(`✅ Loaded ${data.count} evidence items`, 'success');
+                } else {
+                    showMessage('❌ Error: ' + data.message, 'error');
+                }
+            } catch (error) {
+                showMessage('❌ Network error: ' + error.message, 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        function fillUpdateForm(id, title, description, status) {
+            document.getElementById('updateId').value = id;
+            document.getElementById('updateTitle').value = title;
+            document.getElementById('updateDescription').value = description;
+            document.getElementById('updateStatus').value = status;
+            window.scrollTo({ top: document.querySelector('.container:last-of-type').offsetTop - 20, behavior: 'smooth' });
+        }
+
+        async function createTestEvidence() {
+            const title = document.getElementById('newTitle').value;
+            const description = document.getElementById('newDescription').value;
+            const category = document.getElementById('newCategory').value;
+
+            if (!title || !description) {
+                showMessage('❌ Please fill in title and description', 'error');
+                return;
+            }
+
+            try {
+                // Create directly in database (bypassing file upload for testing)
+                const response = await fetch(`${API_URL}/evidence/test-create`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        title,
+                        description,
+                        category,
+                        caseNumber: 'TEST-' + Date.now(),
+                        ipfsHash: 'QmTest' + Date.now(),
+                        fileName: 'test-file.txt',
+                        fileSize: 1024,
+                        mimeType: 'text/plain',
+                        blockchainTxHash: '0xtest' + Date.now(),
+                        blockchainEvidenceId: Date.now(),
+                        location: 'Test Location',
+                        collectionDate: new Date().toISOString()
+                    })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    showMessage('✅ Test evidence created! ID: ' + data.data._id, 'success');
+                    loadEvidence();
+                    document.getElementById('newTitle').value = 'Test Evidence';
+                    document.getElementById('newDescription').value = 'This is a test evidence for update testing';
+                } else {
+                    showMessage('❌ Error: ' + data.message, 'error');
+                }
+            } catch (error) {
+                showMessage('❌ Network error: ' + error.message, 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        async function updateEvidence() {
+            const id = document.getElementById('updateId').value;
+            const title = document.getElementById('updateTitle').value;
+            const description = document.getElementById('updateDescription').value;
+            const status = document.getElementById('updateStatus').value;
+
+            if (!id) {
+                showMessage('❌ Please enter Evidence ID', 'error');
+                return;
+            }
+
+            const updates = {};
+            if (title) updates.title = title;
+            if (description) updates.description = description;
+            if (status) updates.status = status;
+
+            try {
+                const response = await fetch(`${API_URL}/evidence/${id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(updates)
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    showMessage('✅ Evidence updated successfully!', 'success');
+                    loadEvidence();
+                    document.getElementById('updateId').value = '';
+                    document.getElementById('updateTitle').value = '';
+                    document.getElementById('updateDescription').value = '';
+                } else {
+                    showMessage('❌ Error: ' + data.message, 'error');
+                }
+            } catch (error) {
+                showMessage('❌ Network error: ' + error.message, 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        async function deleteEvidence(id) {
+            if (!confirm('Are you sure you want to delete this evidence?')) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_URL}/evidence/${id}`, {
+                    method: 'DELETE'
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    showMessage('✅ Evidence deleted successfully!', 'success');
+                    loadEvidence();
+                } else {
+                    showMessage('❌ Error: ' + data.message, 'error');
+                }
+            } catch (error) {
+                showMessage('❌ Network error: ' + error.message, 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        // Load evidence on page load
+        window.onload = () => {
+            loadEvidence();
+        };
+    </script>
+</body>
+</html>
